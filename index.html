@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BLINK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#060914; --cyan:#72eaff; --violet:#b46aff; --muted:#8f9bbd; }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: #fff; margin: 0; padding: 28px 12px;
+    font-family: "Outfit", system-ui, "Segoe UI", Helvetica, Arial, sans-serif; font-weight: 400; text-align: center;
+    min-height: 100vh;
+  }
+  h1 {
+    font-size: 52px; font-weight: 300; letter-spacing: 18px;
+    padding-left: 18px; margin: 0; color: var(--cyan);
+    text-shadow: 0 0 24px rgba(114,234,255,.55);
+  }
+  .tagline { color: var(--muted); letter-spacing: 1px; font-weight: 400; margin: 6px 0 18px; }
+  canvas {
+    width: min(92vw, 450px, 58vh); height: auto; display: block; margin: 0 auto;
+    border: 1px solid #1f2a4d; border-radius: 14px;
+    box-shadow: 0 0 40px rgba(114,234,255,.08);
+  }
+  #status { color: var(--cyan); font-size: 19px; margin-top: 16px; min-height: 26px; }
+  #info { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  #score { font-size: 18px; font-weight: 500; margin-top: 14px; }
+  #restartBtn, #peekBtn { position: fixed; top: 14px; margin: 0; padding: 8px 18px; font-size: 14px; }
+  #restartBtn { right: 14px; }
+  #peekBtn { left: 14px; }
+  button {
+    background: transparent; color: var(--cyan); border: 1px solid var(--cyan);
+    padding: 12px 34px; border-radius: 26px; font-size: 16px; font-weight: 500; font-family: inherit;
+    cursor: pointer; margin-top: 18px; transition: background .25s, box-shadow .25s;
+  }
+  button:hover, button:focus-visible {
+    background: rgba(114,234,255,.12); box-shadow: 0 0 18px rgba(114,234,255,.4); outline: none;
+  }
+  button:disabled { opacity: .35; cursor: default; background: transparent; box-shadow: none; }
+  #muteBtn { position: fixed; bottom: 14px; right: 14px; z-index: 20; margin: 0; font-size: 13px; padding: 6px 16px; color: var(--muted); border-color: #2a3560; }
+
+  /* Pantalla de inicio */
+  #home {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 20%, rgba(207,233,255,.7), transparent),
+      radial-gradient(1.5px 1.5px at 80% 14%, rgba(207,233,255,.6), transparent),
+      radial-gradient(1.5px 1.5px at 30% 78%, rgba(207,233,255,.6), transparent),
+      radial-gradient(1.5px 1.5px at 66% 70%, rgba(207,233,255,.7), transparent),
+      radial-gradient(1.5px 1.5px at 90% 52%, rgba(207,233,255,.5), transparent),
+      radial-gradient(1.5px 1.5px at 8% 56%, rgba(207,233,255,.5), transparent),
+      radial-gradient(1.5px 1.5px at 52% 10%, rgba(207,233,255,.6), transparent),
+      radial-gradient(1.5px 1.5px at 44% 90%, rgba(207,233,255,.5), transparent);
+    transition: opacity .6s, visibility .6s;
+  }
+  #home.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  #home h1 { font-size: clamp(40px, 15vw, 72px); letter-spacing: .3em; padding-left: .3em; }
+  #home .tagline { margin: 10px 0 40px; transition: opacity 1.2s; }
+  #playBtn { padding: 14px 60px; font-size: 18px; margin-top: 0; }
+  #homeRecord { color: var(--muted); margin-top: 22px; font-size: 15px; }
+  .orb {
+    width: 34px; height: 34px; border-radius: 50%; background: #fff; margin-bottom: 30px;
+    box-shadow: 0 0 22px 6px rgba(114,234,255,.8), 0 0 80px 24px rgba(114,234,255,.3);
+    animation: blink 4s ease-in-out infinite;
+  }
+  @keyframes blink {
+    0%, 86%, 100% { opacity: 1; transform: scale(1); }
+    92% { opacity: .05; transform: scale(.6); }
+  }
+  @media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
+  #delta { display: inline-block; margin-left: 10px; font-size: 15px; opacity: 0; color: #ff7ab8; }
+  #delta.plus { color: var(--cyan); }
+  #delta.show { animation: pop .9s ease-out; }
+  @keyframes pop {
+    0%   { opacity: 0; transform: translateY(6px) scale(1.5); }
+    20%  { opacity: 1; transform: translateY(0) scale(1.2); }
+    100% { opacity: 0; transform: translateY(-8px) scale(1); }
+  }
+
+  /* Controles táctiles: se desliza el dedo por la pantalla */
+  @media (pointer: coarse), (max-width: 600px) {
+    .gametitle { display: none; }
+    body { padding-top: 64px; padding-bottom: 40px; }
+    #muteBtn { bottom: 24px; right: 18px; }
+  }
+  @media (pointer: coarse) {
+    html, body { touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
+  }
+
+  /* Pantalla "made by Aldana Studio" */
+  #splash {
+    position: fixed; inset: 0; z-index: 30; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: opacity .6s, visibility .6s;
+  }
+  #splash h1 { font-size: clamp(40px, 15vw, 72px); letter-spacing: .3em; padding-left: .3em; margin: 0 0 18px; }
+  #splashContent { text-align: center; opacity: 0; transition: opacity 1s ease; }
+  #splashContent.show { opacity: 1; }
+  #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .9s ease, visibility .9s; }
+  #splashText { margin: 0; color: var(--muted); font-weight: 300; font-size: 20px; letter-spacing: .2em; }
+  #splashText b { color: var(--cyan); font-weight: 500; }
+</style>
+</head>
+<body>
+
+<div id="splash">
+  <div id="splashContent">
+    <h1>BLINK</h1>
+    <p id="splashText">made by <b>Aldana Studio</b></p>
+  </div>
+</div>
+
+<div id="home">
+  <div class="orb"></div>
+  <h1>BLINK</h1>
+  <p class="tagline" id="homeTagline">See it. Remember it. Escape it.</p>
+  <button id="playBtn">Jugar</button>
+  <div id="homeRecord"></div>
+</div>
+
+<div class="gametitle">
+<h1>BLINK</h1>
+<p class="tagline">See it. Remember it. Escape it.</p>
+</div>
+
+<canvas id="game" width="450" height="450"></canvas>
+
+<div id="score"><span id="scoreNum"></span><span id="delta"></span></div>
+<div id="status">¿Listo?</div>
+<div id="info"></div>
+<button id="startBtn">Empezar</button>
+<div><button id="muteBtn">Sonido: activado</button></div>
+<button id="restartBtn">Inicio</button>
+<button id="peekBtn">Ver el mapa</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const statusText = document.getElementById("status");
+const infoText = document.getElementById("info");
+const startBtn = document.getElementById("startBtn");
+const scoreNum = document.getElementById("scoreNum");
+const deltaText = document.getElementById("delta");
+const peekBtn = document.getElementById("peekBtn");
+const restartBtn = document.getElementById("restartBtn");
+
+let score = 0;
+let best = 0;
+let nextTimer = null;
+try { best = Number(localStorage.getItem("blinkBest")) || 0; } catch (e) {}
+
+function updateScore() {
+  scoreNum.textContent = "Puntos: " + score + " (récord: " + best + ")";
+}
+
+function restartGame() {
+  restartBtn.blur();
+  clearTimeout(nextTimer);
+  score = 0;
+  updateScore();
+  loadLevel(0);
+}
+
+const home = document.getElementById("home");
+const playBtn = document.getElementById("playBtn");
+const homeRecord = document.getElementById("homeRecord");
+let homeVisible = true;
+// Volver al inicio: reinicia la partida y muestra la pantalla de inicio
+function showHome() {
+  restartGame();
+  homeRecord.textContent = "Récord: " + best;
+  home.classList.remove("hidden");
+  homeVisible = true;
+}
+
+// Jugar: oculta la pantalla de inicio (el nivel 1 ya está listo detrás)
+function play() {
+  initAudio();
+  playBtn.blur();
+  home.classList.add("hidden");
+  homeVisible = false;
+}
+
+restartBtn.addEventListener("click", showHome);
+playBtn.addEventListener("click", play);
+
+// Muestra un numerito junto al puntaje que aparece y desaparece
+function showDelta(amount) {
+  deltaText.textContent = (amount > 0 ? "+" : "") + amount;
+  deltaText.className = amount > 0 ? "plus" : "";
+  void deltaText.offsetWidth;   // reinicia la animación
+  deltaText.classList.add("show");
+}
+
+// Puntos que da cada nivel: 100, 150, 200, 250...
+function levelPoints() { return 100 + levelIndex * 50; }
+
+// Ver el mapa cuesta el 50% de los puntos del nivel; desde el nivel 9, solo el 25%
+function peekCost() {
+  const pct = levelIndex >= 8 ? 0.25 : 0.5;
+  return Math.round(levelPoints() * pct / 5) * 5;
+}
+
+function peek() {
+  peekBtn.blur();
+  if (state !== "playing") return;
+  const cost = peekCost();
+  score -= cost;
+  updateScore();
+  showDelta(-cost);
+  state = "reveal";
+  playSound("light");
+  revealEnd = performance.now() + revealSeconds() * 1000;   // los mismos segundos que al inicio del nivel
+}
+
+peekBtn.addEventListener("click", peek);
+
+// S = inicio, E = salida, # = pared, . = camino
+const levels = [
+  [
+    "#########",
+    "#S......#",
+    "###.###.#",
+    "#...#...#",
+    "#.###.#.#",
+    "#.....#.#",
+    "#.#####.#",
+    "#......E#",
+    "#########"
+  ],
+  [
+    "#########",
+    "#S..#...#",
+    "#.#.#.#.#",
+    "#.#...#.#",
+    "#.#####.#",
+    "#.....#.#",
+    "#####.#.#",
+    "#E....#.#",
+    "#########"
+  ]
+];
+
+// Niveles generados automáticamente: cada número es el tamaño del laberinto
+const generatedSizes = [4, 5, 5, 6, 7, 7, 8, 9];
+
+function generateMaze(cells) {
+  const n = cells * 2 + 1;
+  const grid = Array.from({ length: n }, () => Array(n).fill("#"));
+  const stack = [[1, 1]];
+  grid[1][1] = ".";
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const options = [[2, 0], [-2, 0], [0, 2], [0, -2]]
+      .map(([dx, dy]) => [cx + dx, cy + dy, dx, dy])
+      .filter(([nx, ny]) => nx > 0 && ny > 0 && nx < n - 1 && ny < n - 1 && grid[ny][nx] === "#");
+    if (options.length === 0) { stack.pop(); continue; }
+    const [nx, ny, dx, dy] = options[Math.floor(Math.random() * options.length)];
+    grid[cy + dy / 2][cx + dx / 2] = ".";
+    grid[ny][nx] = ".";
+    stack.push([nx, ny]);
+  }
+  grid[1][1] = "S";
+  grid[n - 2][n - 2] = "E";
+  return grid.map(row => row.join(""));
+}
+
+for (const c of generatedSizes) levels.push(generateMaze(c));
+
+let SIZE = 50;   // tamaño de cada casilla; cambia según el nivel
+// Segundos para memorizar: 3 al inicio; +1 en el nivel 4, +2 más en el 8, +3 más en el 12...
+function revealSeconds() {
+  const k = Math.floor((levelIndex + 1) / 4);   // cuántos "saltos" llevas
+  return 3 + (k * (k + 1)) / 2;                 // 1, 1+2, 1+2+3...
+}
+
+let levelIndex = 0;
+let map, start, exit;
+let player = { x: 1, y: 1 };
+let drawPos = { x: 1, y: 1 };   // posición suavizada (para animar)
+let state = "ready";            // ready | reveal | playing | won
+let revealEnd = 0;
+let darkness = 1;               // 1 = oscuro, 0 = iluminado
+let flash = 0;                  // destello al chocar
+let burst = 0;                  // luz al ganar
+let attempts = 0;
+
+// Estrellas del fondo (estética dreamlike)
+const stars = Array.from({ length: 55 }, () => ({
+  x: Math.random() * 450, y: Math.random() * 450,
+  r: Math.random() * 1.3 + 0.3, phase: Math.random() * 6.28
+}));
+
+// ---------- AUDIO (todo sintetizado con código, sin archivos) ----------
+let audioCtx = null;
+let master = null;      // volumen general (se silencia con el botón)
+let musicBus = null;    // volumen de la música ambiental
+let muted = false;
+let chordIndex = 0;
+
+// Acordes lentos: La menor, Fa, Do, Sol
+const chords = [
+  [110, 164.81, 220, 261.63],
+  [87.31, 130.81, 174.61, 261.63],
+  [65.41, 130.81, 196, 329.63],
+  [98, 146.83, 196, 293.66]
+];
+// Notas sueltas que brillan de vez en cuando (escala pentatónica de La menor)
+const sparkles = [440, 523.25, 587.33, 659.25, 783.99, 880];
+
+// El navegador solo deja sonar el audio después de un clic o una tecla
+function initAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  master = audioCtx.createGain();
+  master.gain.value = muted ? 0 : 1;
+  master.connect(audioCtx.destination);
+  startMusic();
+}
+
+// Una nota corta: frecuencia, cuándo empieza, cuánto dura, tipo de onda, volumen
+function tone(freq, start, dur, type, vol, dest, freqEnd) {
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, start);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, start + dur);
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(vol, start + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(g);
+  g.connect(dest || master);
+  o.start(start);
+  o.stop(start + dur + 0.05);
+}
+
+function playSound(name) {
+  if (!audioCtx || muted) return;
+  const t = audioCtx.currentTime;
+  if (name === "step")  tone(520, t, 0.08, "sine", 0.05);
+  if (name === "crash") tone(140, t, 0.3, "sawtooth", 0.08, null, 50);
+  if (name === "light") tone(280, t, 0.6, "sine", 0.08, null, 880);
+  if (name === "dark")  tone(700, t, 0.9, "sine", 0.07, null, 180);
+  if (name === "win") {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.12, 0.7, "sine", 0.1));
+  }
+}
+
+function playChord() {
+  const t = audioCtx.currentTime;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 900;
+  filter.connect(musicBus);
+  for (const freq of chords[chordIndex]) {
+    for (const detune of [-6, 6]) {           // dos ondas casi iguales = sonido más cálido
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = "triangle";
+      o.frequency.value = freq;
+      o.detune.value = detune;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.02, t + 3);    // sube despacio
+      g.gain.linearRampToValueAtTime(0, t + 11);      // baja despacio
+      o.connect(g);
+      g.connect(filter);
+      o.start(t);
+      o.stop(t + 11.1);
+    }
+  }
+  chordIndex = (chordIndex + 1) % chords.length;
+}
+
+function sparkle() {
+  if (audioCtx && !muted) {
+    const note = sparkles[Math.floor(Math.random() * sparkles.length)];
+    tone(note, audioCtx.currentTime, 2.5, "sine", 0.03, musicBus);
+  }
+  setTimeout(sparkle, 2500 + Math.random() * 3000);
+}
+
+function startMusic() {
+  // Eco suave para que suene "soñado"
+  musicBus = audioCtx.createGain();
+  musicBus.gain.value = 0.6;                  // volumen de la música
+  const delay = audioCtx.createDelay();
+  delay.delayTime.value = 0.5;
+  const feedback = audioCtx.createGain();
+  feedback.gain.value = 0.35;
+  musicBus.connect(master);
+  musicBus.connect(delay);
+  delay.connect(feedback);
+  feedback.connect(delay);
+  delay.connect(master);
+
+  playChord();
+  setInterval(playChord, 8000);
+  sparkle();
+}
+
+const muteBtn = document.getElementById("muteBtn");
+muteBtn.addEventListener("click", () => {
+  muted = !muted;
+  muteBtn.textContent = muted ? "Sonido: desactivado" : "Sonido: activado";
+  muteBtn.blur();
+  initAudio();
+  if (master) master.gain.setTargetAtTime(muted ? 0 : 1, audioCtx.currentTime, 0.1);
+});
+document.addEventListener("pointerdown", initAudio);
+document.addEventListener("keydown", initAudio);
+
+function loadLevel(i) {
+  levelIndex = i;
+  map = levels[i];
+  SIZE = 450 / map.length;
+  for (let y = 0; y < map.length; y++) {
+    for (let x = 0; x < map[y].length; x++) {
+      if (map[y][x] === "S") start = { x, y };
+      if (map[y][x] === "E") exit = { x, y };
+    }
+  }
+  player = { ...start };
+  drawPos = { ...start };
+  state = "ready";
+  attempts = 0;
+  statusText.textContent = "Nivel " + (i + 1) + " de " + levels.length;
+  infoText.textContent = "Tendrás " + revealSeconds() + " segundos para memorizar";
+  startBtn.textContent = "Empezar";
+  peekBtn.textContent = "Ver el mapa (-" + peekCost() + ")";
+  startBtn.style.visibility = "visible";
+}
+
+function startGame() {
+  if (state === "ready") {
+    state = "reveal";
+    initAudio();
+    playSound("light");
+    revealEnd = performance.now() + revealSeconds() * 1000;
+    startBtn.style.visibility = "hidden";
+    infoText.textContent = "";
+  }
+}
+
+startBtn.addEventListener("click", () => {
+  if (levelIndex >= levels.length) restartGame();
+  else startGame();
+});
+
+function drawWalls() {
+  // Relleno de paredes
+  ctx.fillStyle = "#0d1531";
+  for (let y = 0; y < map.length; y++)
+    for (let x = 0; x < map[y].length; x++)
+      if (map[y][x] === "#") ctx.fillRect(x * SIZE, y * SIZE, SIZE, SIZE);
+
+  // Contorno neón: solo los lados de la pared que dan a un camino
+  ctx.strokeStyle = "#4de1ff";
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = "#4de1ff";
+  ctx.beginPath();
+  for (let y = 0; y < map.length; y++) {
+    for (let x = 0; x < map[y].length; x++) {
+      if (map[y][x] !== "#") continue;
+      const px = x * SIZE, py = y * SIZE;
+      if (map[y - 1] && map[y - 1][x] !== "#") { ctx.moveTo(px, py); ctx.lineTo(px + SIZE, py); }
+      if (map[y + 1] && map[y + 1][x] !== "#") { ctx.moveTo(px, py + SIZE); ctx.lineTo(px + SIZE, py + SIZE); }
+      if (map[y][x - 1] !== undefined && map[y][x - 1] !== "#") { ctx.moveTo(px, py); ctx.lineTo(px, py + SIZE); }
+      if (map[y][x + 1] !== undefined && map[y][x + 1] !== "#") { ctx.moveTo(px + SIZE, py); ctx.lineTo(px + SIZE, py + SIZE); }
+    }
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function drawExit(t) {
+  const cx = exit.x * SIZE + SIZE / 2, cy = exit.y * SIZE + SIZE / 2;
+  const pulse = SIZE * 0.26 + Math.sin(t / 400) * SIZE * 0.04;
+  ctx.shadowBlur = 22;
+  ctx.shadowColor = "#b46aff";
+  ctx.fillStyle = "#b46aff";
+  ctx.beginPath();
+  ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function draw() {
+  const t = performance.now();
+  // 1. Lógica de tiempo
+  if (state === "reveal") {
+    const left = Math.ceil((revealEnd - t) / 1000);
+    statusText.textContent = "Memoriza el camino: " + Math.max(left, 0);
+    if (t >= revealEnd) {
+      state = "fade";
+      playSound("dark");
+      statusText.textContent = "Se apaga...";
+    }
+  }
+  // Mientras se apaga no puedes moverte
+  if (state === "fade" && darkness > 0.97) {
+    state = "playing";
+    statusText.textContent = "Encuentra la salida";
+  }
+
+  // 2. Oscuridad suave: se ilumina en reveal/won, se apaga en el resto
+  const lit = state === "reveal" || state === "won";
+  peekBtn.disabled = state !== "playing";
+  darkness += ((lit ? 0 : 1) - darkness) * 0.08;
+  drawPos.x += (player.x - drawPos.x) * 0.3;
+  drawPos.y += (player.y - drawPos.y) * 0.3;
+  flash *= 0.9;
+  if (state === "won") burst += 1;
+
+  // 3. Fondo y mundo completo
+  ctx.fillStyle = "#060914";
+  ctx.fillRect(0, 0, 450, 450);
+  drawWalls();
+  drawExit(t);
+
+  // 4. Capa de oscuridad: del mismo color del fondo, tapa el mundo
+  ctx.fillStyle = "rgba(6, 9, 20, " + darkness + ")";
+  ctx.fillRect(0, 0, 450, 450);
+
+  // 4b. Estrellas por encima de la capa
+  for (const s of stars) {
+    ctx.globalAlpha = 0.25 + 0.25 * Math.sin(t / 900 + s.phase);
+    ctx.fillStyle = "#cfe9ff";
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // 5. Destello al chocar con una pared
+  if (flash > 0.02) {
+    ctx.fillStyle = "rgba(180,106,255," + (flash * 0.35) + ")";
+    ctx.fillRect(0, 0, 450, 450);
+  }
+
+  // 6. Esfera de luz
+  const px = drawPos.x * SIZE + SIZE / 2, py = drawPos.y * SIZE + SIZE / 2;
+  ctx.shadowBlur = 24;
+  ctx.shadowColor = "#72eaff";
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(px, py, SIZE * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // 7. Ondas de luz al completar el nivel
+  if (state === "won") {
+    for (let i = 0; i < 3; i++) {
+      const r = (burst * 3 + i * 40) % 260;
+      ctx.strokeStyle = "rgba(180,106,255," + (1 - r / 260) + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(exit.x * SIZE + SIZE / 2, exit.y * SIZE + SIZE / 2, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  requestAnimationFrame(draw);
+}
+
+document.addEventListener("keydown", (event) => {
+  // Mientras se ve "made by Aldana Studio", cualquier tecla lo salta
+  if (splashRunning) { endSplash(); return; }
+  // En la pantalla de inicio, Enter o espacio = Jugar
+  if (homeVisible) {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); play(); }
+    return;
+  }
+  if ((event.key === "Enter" || event.key === " ") && state === "ready") {
+    event.preventDefault();
+    startGame();
+    return;
+  }
+  if (event.key === "v") { peek(); return; }
+  if (state !== "playing") return;
+
+  let dx = 0, dy = 0;
+  if (event.key === "ArrowUp" || event.key === "w") dy = -1;
+  if (event.key === "ArrowDown" || event.key === "s") dy = 1;
+  if (event.key === "ArrowLeft" || event.key === "a") dx = -1;
+  if (event.key === "ArrowRight" || event.key === "d") dx = 1;
+  if (dx === 0 && dy === 0) return;
+  event.preventDefault();
+  move(dx, dy);
+});
+
+// Un paso en la dirección dx, dy (lo usan el teclado y los botones táctiles)
+function move(dx, dy) {
+  if (state !== "playing") return;
+  const nextX = player.x + dx, nextY = player.y + dy;
+
+  // Chocar con una pared: vuelves al inicio
+  if (map[nextY][nextX] === "#") {
+    flash = 1;
+    attempts++;
+    score -= 10;
+    updateScore();
+    showDelta(-10);
+    playSound("crash");
+    player = { ...start };
+    infoText.textContent = "Choques: " + attempts;
+    return;
+  }
+
+  player = { x: nextX, y: nextY };
+  playSound("step");
+
+  // Llegar a la salida
+  if (map[nextY][nextX] === "E") {
+    state = "won";
+    burst = 0;
+    playSound("win");
+    const last = levelIndex === levels.length - 1;
+    // Puntos del nivel (los choques ya restaron 10 cada uno)
+    const points = levelPoints();
+    score += points;
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem("blinkBest", best); } catch (e) {}
+    }
+    updateScore();
+    showDelta(points);
+    statusText.textContent = (last ? "Escapaste de todos los niveles" : "Nivel completado") + ": +" + points;
+    nextTimer = setTimeout(() => {
+      if (last) {
+        levelIndex = levels.length;
+        startBtn.textContent = "Jugar otra vez";
+        startBtn.style.visibility = "visible";
+      } else {
+        loadLevel(levelIndex + 1);
+      }
+    }, 2200);
+  }
+}
+
+// Controles táctiles: cada deslizamiento del dedo = un paso en esa dirección
+const SWIPE = 24;   // píxeles mínimos para que cuente como deslizamiento (y no como un toque)
+let touchStart = null;
+
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" || e.target.closest("button")) return;
+  touchStart = { x: e.clientX, y: e.clientY };
+});
+
+document.addEventListener("pointermove", (e) => {
+  if (!touchStart) return;
+  const dx = e.clientX - touchStart.x;
+  const dy = e.clientY - touchStart.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
+  if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1, 0);
+  else move(0, dy > 0 ? 1 : -1);
+  touchStart = null;   // un deslizamiento = un solo paso
+});
+
+["pointerup", "pointercancel"].forEach((ev) =>
+  document.addEventListener(ev, () => { touchStart = null; })
+);
+
+updateScore();
+homeRecord.textContent = "Récord: " + best;
+// ---------- Pantalla "made by Aldana Studio" ----------
+const splash = document.getElementById("splash");
+const splashContent = document.getElementById("splashContent");
+let splashRunning = false;
+let splashTimers = [];
+
+// Línea de tiempo (en milisegundos): aparece en 1 s (100-1100), se queda 1,5 s (hasta 2600),
+// desaparece en 1 s (2600-3600) y recién entonces se muestra la portada
+function showSplash() {
+  splash.classList.remove("hidden");
+  splashContent.classList.remove("show");
+  splashRunning = true;
+  splashTimers = [
+    setTimeout(() => splashContent.classList.add("show"), 100),
+    setTimeout(() => splashContent.classList.remove("show"), 2600),
+    setTimeout(endSplash, 3600)
+  ];
+}
+
+function endSplash() {
+  splashTimers.forEach(clearTimeout);
+  splashRunning = false;
+  splash.classList.add("hidden");
+}
+
+splash.addEventListener("pointerdown", () => { if (splashRunning) endSplash(); });
+
+showSplash();
+loadLevel(0);
+requestAnimationFrame(draw);
+</script>
+
+</body>
+</html>
